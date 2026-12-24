@@ -33,9 +33,7 @@ const test = async (name: string, fn: () => void | Promise<void>) => {
     running = ''
 }
 
-const newStore = (schemas: string) => {
-    const connection = mongoose.createConnection()
-
+const newStore = (schemas: string, connection = mongoose.createConnection()) => {
     return {connection, ...createStore({connection, schemas})}
 }
 
@@ -44,6 +42,12 @@ const fieldsOf = (model: Model<any>) => Object.keys(model.schema.paths)
     .sort()
 
 const indexesOf = (model: Model<any>) => model.schema.indexes().map(([fields]) => fields)
+
+// Collection of the model, then of its CardPayment discriminator.
+const paymentCollectionsOf = (model: Model<any>) => [
+    model.collection.name,
+    model.discriminators?.CardPayment.collection.name
+]
 
 const requiredErrorsOf = (model: Model<any>) => Object.keys(new model().validateSync()?.errors ?? {})
 
@@ -151,6 +155,60 @@ setImmediate(async () => {
         assert.strictEqual(Payment.collection.name, 'payments')
         assert.strictEqual(connection.model('CardPayment').collection.name, 'payments')
         assert.strictEqual(OtherPayment.discriminators?.CardPayment.collection.name, 'other_payments')
+    })
+
+    // --- discriminators are registered on the connection under their own names ---
+    console.log('\n[discriminators]')
+
+    await test('should allow a custom collection after the default one', () => {
+        const {connection, getModel} = newStore(shopSchemas)
+        const Payment = getModel('Payment')
+        const OldPayment = getModel('Payment', 'old_payments')
+
+        assert.deepStrictEqual(paymentCollectionsOf(Payment), ['payments', 'payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(OldPayment), ['old_payments', 'old_payments'])
+        assert.strictEqual(connection.model('CardPayment'), Payment.discriminators?.CardPayment)
+        assert.strictEqual(connection.model('CardPayment').collection.name, 'payments')
+    })
+
+    await test('should allow several custom collections', () => {
+        const {connection, getModel} = newStore(shopSchemas)
+        const PaymentA = getModel('Payment', 'a_payments')
+        const PaymentB = getModel('Payment', 'b_payments')
+
+        assert.deepStrictEqual(paymentCollectionsOf(PaymentA), ['a_payments', 'a_payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(PaymentB), ['b_payments', 'b_payments'])
+        assert.strictEqual(connection.model('CardPayment').collection.name, 'a_payments')
+    })
+
+    await test('should allow custom collections before and after the default one', () => {
+        const {connection, getModel} = newStore(shopSchemas)
+        const PaymentA = getModel('Payment', 'a_payments')
+        const Payment = getModel('Payment')
+        const PaymentB = getModel('Payment', 'b_payments')
+
+        assert.deepStrictEqual(paymentCollectionsOf(PaymentA), ['a_payments', 'a_payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(Payment), ['payments', 'payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(PaymentB), ['b_payments', 'b_payments'])
+        assert.strictEqual(connection.model('CardPayment').collection.name, 'payments')
+    })
+
+    await test('should allow one custom collection in two stores sharing a connection', () => {
+        const store1 = newStore(shopSchemas)
+        const store2 = newStore(shopSchemas, store1.connection)
+
+        assert.deepStrictEqual(paymentCollectionsOf(store1.getModel('Payment', 'old_payments')), ['old_payments', 'old_payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(store2.getModel('Payment', 'old_payments')), ['old_payments', 'old_payments'])
+        assert.strictEqual(store1.connection.model('CardPayment').collection.name, 'old_payments')
+    })
+
+    await test('should allow the default collection in two stores sharing a connection', () => {
+        const store1 = newStore(shopSchemas)
+        const store2 = newStore(shopSchemas, store1.connection)
+
+        assert.deepStrictEqual(paymentCollectionsOf(store1.getModel('Payment')), ['payments', 'payments'])
+        assert.deepStrictEqual(paymentCollectionsOf(store2.getModel('Payment')), ['payments', 'payments'])
+        assert.strictEqual(store1.connection.model('CardPayment').collection.name, 'payments')
     })
 
     console.log(`\nResult: ${passed} passed, ${failed} failed`)

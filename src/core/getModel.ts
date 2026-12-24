@@ -18,27 +18,45 @@ const _getDefaultCollection = (connection: Connection, name: string, schema: Sch
     return schema.get('collection') || (pluralize ? pluralize(name) : name)
 }
 
+// Mongoose also registers every discriminator under its own name, and throws if that name is taken.
+// Returns the removed entries, so they can be put back.
+const _unregisterDiscriminators = (
+    registry: Record<string, Model<any>>,
+    model?: Model<any>
+): Record<string, Model<any>> => {
+    const entries = Object.entries(model?.discriminators ?? {})
+        .filter(([key, discriminator]) => registry[key] === discriminator)
+
+    entries.forEach(([key]) => delete registry[key])
+
+    return Object.fromEntries(entries)
+}
+
 const _createModel = (
     connection: Connection,
     name: string,
     schema: Schema,
     collectionName: string
 ): Model<any> => {
-    if (collectionName) return connection.model(name, schema, collectionName)
+    const registry = connection.models as Record<string, Model<any>>
+    const registered = registry[name]
+
+    if (collectionName) {
+        const discriminators = _unregisterDiscriminators(registry, registered)
+
+        try {
+            return connection.model(name, schema, collectionName)
+        } finally {
+            // The registered model keeps its name, so its discriminators keep theirs.
+            Object.assign(registry, discriminators)
+        }
+    }
 
     // Mongoose registers the first model it compiles for a name, even one on a custom collection, and returns it
     // whenever no collection is given. Unregister that model so the default one takes its place.
     // Not deleteModel(): it also drops the collection, so operations buffered before connecting would hang.
-    const registered = connection.models[name]
-
     if (registered && registered.collection.name !== _getDefaultCollection(connection, name, schema)) {
-        const registry = connection.models as Record<string, Model<any>>
-
-        // Its discriminators are registered under their own names and would clash with the default model's.
-        for (const [key, model] of Object.entries(registered.discriminators ?? {})) {
-            if (registry[key] === model) delete registry[key]
-        }
-
+        _unregisterDiscriminators(registry, registered)
         delete registry[name]
     }
 

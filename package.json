@@ -1,6 +1,6 @@
 {
   "name": "schemas-ts",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "type": "module",
   "description": "Create Mongoose Schemas",
   "main": "dist/index.js",
