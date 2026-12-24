@@ -1,0 +1,42 @@
+name: Publish
+
+on:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+  id-token: write # npm trusted publishing (OIDC), no NPM_TOKEN needed
+
+concurrency:
+  group: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:8
+        ports: ['27017:27017']
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: yarn install --frozen-lockfile
+      - run: yarn build
+      - run: npx tsc -p test/tsconfig.json
+      - run: yarn test:isolation
+      - run: yarn test
+        env:
+          MONGODB_URI: mongodb://localhost:27017/schemas_ts_ci
+      - name: Publish if version is new
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          if [ -n "$(npm view "schemas-ts@$VERSION" version 2>/dev/null)" ]; then
+            echo "schemas-ts@$VERSION is already on npm, skipping."
+          else
+            npm publish
+          fi
