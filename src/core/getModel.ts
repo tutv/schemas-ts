@@ -5,29 +5,24 @@ import { InternalStore } from '../types/index.js'
 
 const require = createRequire(import.meta.url)
 
-const _schemas: Record<string, Schema> = {}
-
 const _getSchema = (dirPath: string, name: string): Schema => {
-    if (_schemas[name]) return _schemas[name]
+    const mod = require(path.join(dirPath, name))
 
-    const pathModel = path.join(dirPath, name)
-    const mod = require(pathModel)
-    _schemas[name] = mod.default || mod
-
-    return _schemas[name]
+    return mod.default || mod
 }
 
 const _getModel = (
     models: Record<string, Model<any>>,
     connection: Connection,
     name: string,
-    schema: Schema,
+    dirPath: string,
     collectionName: string
 ): Model<any> => {
     const key = collectionName || name
 
     if (models[key]) return models[key]
 
+    const schema = _getSchema(dirPath, name)
     models[key] = connection.model(name, schema, collectionName || undefined)
 
     return models[key]
@@ -42,9 +37,8 @@ export const getModel = (store: InternalStore) => <T = any>(modelName = '', coll
 
     try {
         const { connection, schemas, models } = store
-        const schema = _getSchema(schemas, name)
 
-        return _getModel(models, connection, name, schema, collectionName)
+        return _getModel(models, connection, name, schemas, collectionName)
     } catch (error) {
         console.log('GET_MODEL_ERROR', error)
 
