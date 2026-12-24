@@ -97,6 +97,62 @@ setImmediate(async () => {
         assert.strictEqual(getModel('Order'), Order, 'first model should still be cached')
     })
 
+    // --- collection does not depend on call order ---
+    console.log('\n[collection names]')
+
+    await test('should use the default collection when a custom one was requested first', () => {
+        const {getModel} = newStore(shopSchemas)
+        const OtherOrder = getModel('Order', 'other_orders')
+        const Order = getModel('Order')
+
+        assert.strictEqual(Order.collection.name, 'orders', 'default model should use default collection')
+        assert.strictEqual(OtherOrder.collection.name, 'other_orders', 'custom model should keep its collection')
+        assert.strictEqual(getModel('Order'), Order, 'default model should be cached')
+        assert.strictEqual(getModel('Order', 'other_orders'), OtherOrder, 'custom model should be cached')
+    })
+
+    await test('should use the default collection after several custom ones', () => {
+        const {getModel} = newStore(shopSchemas)
+
+        assert.strictEqual(getModel('Order', 'a_orders').collection.name, 'a_orders')
+        assert.strictEqual(getModel('Order', 'b_orders').collection.name, 'b_orders')
+        assert.strictEqual(getModel('Order').collection.name, 'orders')
+    })
+
+    await test('should not mix up a custom collection named like its own model', () => {
+        const {getModel} = newStore(shopSchemas)
+
+        assert.strictEqual(getModel('Order', 'Order').collection.name, 'Order')
+        assert.strictEqual(getModel('Order').collection.name, 'orders')
+    })
+
+    await test('should not mix up a custom collection named like another model', () => {
+        const {getModel} = newStore(shopSchemas)
+
+        assert.deepStrictEqual(fieldsOf(getModel('Order', 'Customer')), ['customer', 'status'])
+        assert.deepStrictEqual(fieldsOf(getModel('Customer')), ['email'])
+    })
+
+    await test('should register the default model on the connection, so refs populate from it', () => {
+        const {connection, getModel} = newStore(shopSchemas)
+
+        getModel('Order', 'other_orders')
+        const Order = getModel('Order')
+
+        assert.strictEqual(connection.model('Order'), Order, 'connection should resolve Order to the default model')
+        assert.strictEqual(connection.model('Order').collection.name, 'orders')
+    })
+
+    await test('should use the default collection when the schema has discriminators', () => {
+        const {connection, getModel} = newStore(shopSchemas)
+        const OtherPayment = getModel('Payment', 'other_payments')
+        const Payment = getModel('Payment')
+
+        assert.strictEqual(Payment.collection.name, 'payments')
+        assert.strictEqual(connection.model('CardPayment').collection.name, 'payments')
+        assert.strictEqual(OtherPayment.discriminators?.CardPayment.collection.name, 'other_payments')
+    })
+
     console.log(`\nResult: ${passed} passed, ${failed} failed`)
     process.exit(failed > 0 ? 1 : 0)
 })
